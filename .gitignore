@@ -9,3 +9,6 @@ site/build/
 # General
 .DS_Store
 *.log
+
+# SQLite
+*.db
