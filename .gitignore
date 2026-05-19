@@ -1,0 +1,11 @@
+# n8n
+n8n/.env
+
+# Docusaurus
+site/node_modules/
+site/.docusaurus/
+site/build/
+
+# General
+.DS_Store
+*.log
