@@ -22,28 +22,36 @@ def init_db(db_path: Path = DEFAULT_DB_PATH) -> None:
                 created_at  TEXT NOT NULL DEFAULT (datetime('now'))
             );
 
+            CREATE TABLE IF NOT EXISTS categories (
+                id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                book_id    INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+                name       TEXT NOT NULL,
+                position   INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                UNIQUE(book_id, name)
+            );
+
             CREATE TABLE IF NOT EXISTS entities (
                 id          INTEGER PRIMARY KEY AUTOINCREMENT,
-                book_id     INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+                category_id INTEGER NOT NULL REFERENCES categories(id) ON DELETE CASCADE,
                 name        TEXT NOT NULL,
-                entity_type TEXT NOT NULL,  -- character, location, object, event, etc.
                 created_at  TEXT NOT NULL DEFAULT (datetime('now')),
-                UNIQUE(book_id, name)
+                UNIQUE(category_id, name)
             );
 
             CREATE TABLE IF NOT EXISTS sections (
                 id         INTEGER PRIMARY KEY AUTOINCREMENT,
                 entity_id  INTEGER NOT NULL REFERENCES entities(id) ON DELETE CASCADE,
-                heading    TEXT NOT NULL,  -- History, Relationships, Plot Involvement, etc.
+                heading    TEXT NOT NULL,
                 content    TEXT NOT NULL,
-                position   INTEGER NOT NULL DEFAULT 0,  -- display order within the entity
+                position   INTEGER NOT NULL DEFAULT 0,
                 created_at TEXT NOT NULL DEFAULT (datetime('now')),
                 UNIQUE(entity_id, heading)
             );
 
-            CREATE INDEX IF NOT EXISTS idx_entities_book   ON entities(book_id);
-            CREATE INDEX IF NOT EXISTS idx_entities_type   ON entities(entity_type);
-            CREATE INDEX IF NOT EXISTS idx_sections_entity ON sections(entity_id);
+            CREATE INDEX IF NOT EXISTS idx_categories_book  ON categories(book_id);
+            CREATE INDEX IF NOT EXISTS idx_entities_cat     ON entities(category_id);
+            CREATE INDEX IF NOT EXISTS idx_sections_entity  ON sections(entity_id);
         """)
 
 
