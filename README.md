@@ -67,13 +67,52 @@ docs/
 
 ## How it works
 
-1. **Parse** — extract and clean text from the source file, preserving chapter structure where available
-2. **Chunk** — split content into overlapping segments that fit within the model's context window
-3. **Analyze** — send chunks to Claude with section-specific prompts; collect structured responses
-4. **Synthesize** — merge per-chunk results into coherent, deduplicated documents
-5. **Render** — write final output in the requested format(s)
+The pipeline is split into two phases: **extraction** (parallelizable, cheap, prompt-cached) and **synthesis** (once per entity, with full context). Separating them ensures synthesis always sees the complete picture before writing anything.
 
-The tool uses [prompt caching](https://docs.anthropic.com/en/docs/build-with-claude/prompt-caching) to minimize token costs when the same book content is referenced across multiple analysis passes.
+### Phase 1 — Extract
+
+1. **Parse** — extract and clean text from the source file, preserving chapter structure where available
+2. **Chunk** — split content into overlapping segments (overlap at chapter boundaries to avoid losing context) tagged with `(book, chapter, chunk_id)`
+3. **Extract** — for each chunk, LLM extracts `(entity_canonical, section, passage, source)` tuples using a fixed section schema; chunk content is prompt-cached so cost scales with entities, not re-reads
+4. **Resolve** — merge entity aliases across chunks ("Einstein" / "Prof. Einstein" → same entity) using fuzzy match against the existing entity registry; flag unresolved ambiguities
+5. **Store** — write raw mentions and `(entity_A, relation, entity_B)` relationship tuples to the database
+
+### Phase 2 — Synthesize
+
+6. **Collect** — for each entity, pull all raw mentions from the database
+7. **Organize** — LLM groups mentions into sections defined by the schema (`Overview`, `Key attributes`, `Timeline`, `Relationships`, `Source quotes`)
+8. **Synthesize** — LLM merges new context with any existing knowledge for that entity already in the database; contradictions between sources are flagged rather than silently overwritten
+9. **Render** — write `entities/<name>.md` with cross-links to related entities; feed into Docusaurus build
+
+```
+book file
+  ↓ parse + clean
+chunks (overlapping, tagged with chapter)
+  ↓ parallel extraction  ← prompt cache on chunk content
+raw mentions table: (entity_canonical, section, passage, source)
+  ↓ entity resolution (alias merging)
+entity registry in DB
+  ↓ per-entity synthesis (full context, existing DB knowledge as system prompt)
+entity.md files
+  ↓ Docusaurus build
+```
+
+The tool uses [prompt caching](https://docs.anthropic.com/en/docs/build-with-claude/prompt-caching) to minimize token costs: chunk content is cached once during Phase 1 regardless of how many entities it contains.
+
+### Database schema
+
+Three core tables support the pipeline:
+
+- **entities** — canonical entity registry with category, description, and synthesized markdown
+- **raw_mentions** — one row per `(entity, chunk)` pair; stores the passage and section bucket; never overwritten, only appended
+- **relationships** — directed `(entity_a, relation, entity_b)` tuples extracted alongside mentions
+
+### Design principles
+
+- **Extract first, synthesize once** — finishing extraction for the whole book before synthesizing any entity prevents redundant LLM calls and produces more coherent output
+- **Source provenance** — every passage carries `(book, chapter, chunk_id)` so citations are possible and individual books can be re-processed without corrupting knowledge from other sources
+- **Conflict detection** — synthesis prompts explicitly ask the LLM to surface contradictions between the new book and existing DB knowledge; disagreement is a data point, not an error to hide
+- **Fixed section schema** — deciding section names upfront (`Overview`, `Key attributes`, etc.) before extraction means synthesis is a structured merge, not open-ended generation
 
 ## Configuration
 
